@@ -41,7 +41,7 @@ export default function App() {
     if (country === 'BD') {
       setCurrentCurrency('BDT');
       setSelectedPayment(PAYMENT_METHODS_BD[0]);
-      if (selectedProduct && (selectedProduct.soldOutInBD || selectedProduct.bdtPrice === 490)) {
+      if (selectedProduct && selectedProduct.soldOutInBD) {
         setSelectedProduct(null);
       }
     } else if (country === 'PK') {

@@ -36,7 +36,6 @@ export const TOPUP_PRODUCTS: TopupProduct[] = [
     inrPrice: 349,
     bdtPrice: 490,
     pkrPrice: 1130,
-    soldOutInBD: true,
     tag: 'STARTER PACK',
     tagColor: 'cyan',
     iconType: 'diamond',

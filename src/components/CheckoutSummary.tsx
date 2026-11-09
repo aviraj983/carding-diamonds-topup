@@ -50,7 +50,7 @@ export const CheckoutSummary: React.FC<CheckoutSummaryProps> = ({
     return `${curr.symbol}${Math.round(amount)}`;
   };
 
-  const isSoldOut = curr.code === 'BDT' && Boolean(selectedProduct?.soldOutInBD || selectedProduct?.bdtPrice === 490);
+  const isSoldOut = curr.code === 'BDT' && Boolean(selectedProduct?.soldOutInBD);
   const canProceed = Boolean(playerUid && playerProfile?.verified && selectedProduct && !isSoldOut && selectedPayment);
 
   const handleProceedToPayment = async () => {
@@ -115,6 +115,7 @@ export const CheckoutSummary: React.FC<CheckoutSummaryProps> = ({
           </span>
         </div>
       </div>
+
 
       {/* Proceed to Payment Button */}
       <div>

@@ -63,7 +63,7 @@ export const DiamondSelector: React.FC<DiamondSelectorProps> = ({
       {/* Products Grid: 2 Columns */}
       <div className="grid grid-cols-2 gap-2.5">
         {diamondProducts.map((product) => {
-          const isSoldOut = curr.code === 'BDT' && Boolean(product.soldOutInBD || product.bdtPrice === 490);
+          const isSoldOut = curr.code === 'BDT' && Boolean(product.soldOutInBD);
           const isSelected = selectedProduct?.id === product.id && !isSoldOut;
           const displayBonus = product.bonusDiamonds || 0;
           const totalDiamonds = product.diamonds + displayBonus;
