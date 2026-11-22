@@ -40,17 +40,18 @@ function freeFireApiPlugin(): Plugin {
               const callbackUrl = `${appBaseUrl}/api/payment/callback`;
 
               // ============================================
-              // Pakistan Gateway: EDPay (Easypaisa / JazzCash)
+              // Pakistan Gateway: PK Pay / Sunpay (JazzCash / Easypaisa)
               // ============================================
               if (isPakistan) {
-                const edPayBaseUrl = process.env.EDPAY_BASE_URL || 'https://ed-pay.space';
-                const edPayKeyId = process.env.EDPAY_KEY_ID || 'pk_in_96a38eb305e2f97e';
-                const edPaySecret = process.env.EDPAY_SECRET || 'sk_045cd192007c299d1e9f00e34cc4cc3323b70face12a41b4';
-                const formattedAmount = String(Math.round(amount || 0));
-                const merOrderNo = `FFPK_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-                const returnUrl = `${appBaseUrl}/?status=success&orderId=${merOrderNo}`;
+                const pkApiKey = process.env.PKPAY_API_KEY || process.env.SUNPAY_PK_API_KEY || 'b4db128e252fde240e155c31643b03b660e99a956bb2e6d14e0fdceee5f7d591';
+                const pkApiSecret = process.env.PKPAY_API_SECRET || process.env.SUNPAY_PK_API_SECRET || '3de7a8960a77d1e5bdff2a7399a5515e8a5d9952dff44ae6c09b5756def5c7d1';
+                const pkMerchantId = process.env.PKPAY_MERCHANT_ID || process.env.SUNPAY_PK_MERCHANT_ID || '61772995';
+                const pkBaseUrl = process.env.PKPAY_BASE_URL || 'https://pk.ttpay.buzz/api/public/v1';
 
-                let cleanMobile = (data.mobile || '').replace(/[^\d]/g, '');
+                const orderId = `ORDER_PKR_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+                const returnUrl = `${appBaseUrl}/?status=success&orderId=${orderId}`;
+
+                let cleanMobile = (data.mobile || data.customer_phone || '').replace(/[^\d]/g, '');
                 if (cleanMobile.length === 10 && cleanMobile.startsWith('3')) {
                   cleanMobile = '0' + cleanMobile;
                 }
@@ -58,82 +59,49 @@ function freeFireApiPlugin(): Plugin {
                   cleanMobile = '03001234567';
                 }
 
-                // Pakistan Gateway: EasyPaisa (PK_WALLET_EASYPAISA) or JazzCash (PK_WALLET_JAZZCASH)
-                const isJazzCash = paymentMethod === 'jazzcash' || paymentMethod === 'PK_WALLET_JAZZCASH' || paymentMethod === 'EDJC';
-                const payMethod = isJazzCash ? 'PK_WALLET_JAZZCASH' : 'PK_WALLET_EASYPAISA';
+                const isJazzCash = paymentMethod === 'jazzcash' || paymentMethod === 'jazzcash_qr' || paymentMethod === 'PK_WALLET_JAZZCASH' || paymentMethod === 'EDJC';
+                const method = isJazzCash ? 'jazzcash_qr' : 'easypaisa_qr';
 
-                const edPayPayload: Record<string, string> = {
-                  merOrderNo: merOrderNo,
-                  amount: formattedAmount,
-                  payMethod: payMethod,
-                  mobile: cleanMobile,
-                  returnUrl: returnUrl,
-                  notifyUrl: callbackUrl,
+                const pkPayBody = {
+                  order_id: orderId,
+                  amount: Number(amount || 0).toFixed(2),
+                  currency: 'PKR',
+                  method: method,
+                  customer_name: playerUid ? `FF_${playerUid}` : (data.customer_name || 'FreeFire Player'),
+                  customer_phone: cleanMobile,
+                  customer_email: data.customer_email || (playerUid ? `player_${playerUid}@topup.com` : 'customer@topup.com'),
+                  notify_url: callbackUrl,
+                  return_url: returnUrl,
                 };
 
-                if (playerUid) {
-                  edPayPayload.accountName = `FF_${playerUid}`;
-                }
-                if (data.cnic) {
-                  edPayPayload.cnic = String(data.cnic).replace(/[^\d]/g, '');
-                } else if (isJazzCash) {
-                  edPayPayload.cnic = '3520112345671';
-                }
+                const rawJsonBody = JSON.stringify(pkPayBody);
+                const signature = crypto.createHmac('sha256', pkApiSecret).update(rawJsonBody, 'utf8').digest('hex');
 
-                console.log('Sending EDPay PK Pay-in request (base):', JSON.stringify(edPayPayload, null, 2));
+                console.log('Sending PK Pay (Sunpay) Pay-in request:', rawJsonBody);
 
-                let responseData: any = null;
+                let resData: any = null;
                 let paymentUrl: string | null = null;
-                let lastError = '';
 
-                // Retry up to 3 times with 2s delay (EDPay upstream can be intermittent)
-                for (let attempt = 1; attempt <= 3; attempt++) {
-                  // Generate a fresh merOrderNo for each attempt to avoid duplicate rejections
-                  const attemptOrderNo = `FFPK_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-                  edPayPayload.merOrderNo = attemptOrderNo;
+                try {
+                  const resp = await fetch(`${pkBaseUrl}/payins`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'X-Api-Key': pkApiKey,
+                      'X-Signature': signature,
+                    },
+                    body: rawJsonBody,
+                  });
 
-                  try {
-                    console.log(`EDPay attempt ${attempt}/3 (orderNo: ${attemptOrderNo})...`);
-                    const resp = await fetch(`${edPayBaseUrl}/api/public/payment/order/create`, {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        Accept: 'application/json',
-                        'X-EDPay-Key-Id': edPayKeyId,
-                        'X-EDPay-Secret': edPaySecret,
-                      },
-                      body: JSON.stringify(edPayPayload),
-                    });
+                  const resText = await resp.text();
+                  console.log('PK Pay raw response:', resp.status, resText);
+                  try { resData = JSON.parse(resText); } catch(e) {}
 
-                    const rawText = await resp.text();
-                    console.log(`EDPay attempt ${attempt} response:`, resp.status, rawText.substring(0, 300));
-
-                    if (resp.status === 502 || rawText.includes('error code: 502')) {
-                      lastError = 'upstream_502';
-                      if (attempt < 3) {
-                        await new Promise(r => setTimeout(r, 2000));
-                        continue;
-                      }
-                      break;
-                    }
-
-                    try {
-                      responseData = JSON.parse(rawText);
-                    } catch (e) {}
-
-                    if (responseData && responseData.code === 0 && responseData.data?.paymentLink) {
-                      paymentUrl = responseData.data.paymentLink;
-                    } else {
-                      lastError = responseData?.msg || 'Unknown gateway error';
-                    }
-                    break;
-                  } catch (e: any) {
-                    console.error(`EDPay attempt ${attempt} exception:`, e?.message || e);
-                    lastError = 'network';
-                    if (attempt < 3) {
-                      await new Promise(r => setTimeout(r, 2000));
-                    }
+                  if (resData && (resData.status === 'success' || resData.code === 200 || resData.code === 0)) {
+                    paymentUrl = resData.data?.payment_url || resData.data?.checkout_url || resData.payment_url;
                   }
+                } catch (e: any) {
+                  console.error('PK Pay API fetch exception:', e?.message || e);
                 }
 
                 res.setHeader('Content-Type', 'application/json');
@@ -143,18 +111,21 @@ function freeFireApiPlugin(): Plugin {
                     success: true,
                     paymentUrl: paymentUrl,
                     checkoutUrl: paymentUrl,
-                    orderId: responseData?.data?.merOrderNo || merOrderNo,
-                    orderNo: responseData?.data?.orderNo,
-                    amount: responseData?.data?.amount || formattedAmount,
+                    orderId: resData?.data?.order_id || orderId,
+                    orderNo: resData?.data?.transaction_id,
+                    amount: resData?.data?.amount || String(pkPayBody.amount),
                   }));
                 } else {
+                  const errorMsg =
+                    resData?.errors?.currency?.[0] ||
+                    resData?.message ||
+                    resData?.msg ||
+                    'PK Pay (Sunpay) payment gateway error. Please try again.';
                   res.statusCode = 200;
-                  const errorMsg = lastError === 'upstream_502'
-                    ? 'EDPay upstream payment provider is temporarily down (502). This is an issue on EDPay/Rinvexpay side — please try again in a few minutes or contact your EDPay account manager.'
-                    : lastError === 'network'
-                    ? 'Network error connecting to Pakistan payment gateway. Please check your internet and try again.'
-                    : lastError || 'Failed to initialize Pakistan payment gateway. Please try again.';
-                  res.end(JSON.stringify({ success: false, error: errorMsg }));
+                  res.end(JSON.stringify({
+                    success: false,
+                    error: errorMsg,
+                  }));
                 }
                 return;
               }
