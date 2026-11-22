@@ -160,58 +160,65 @@ function freeFireApiPlugin(): Plugin {
               }
 
               // ============================================
-              // Bangladesh Gateway: DivinePay (bKash / Nagad / Bank)
+              // Bangladesh Gateway: BD Pay / Sunpay (bKash / Nagad)
               // ============================================
               if (isBangladesh) {
-                const bdMerchantId = process.env.DIVINEPAY_MERCHANT_ID || 'bd_e51bd686f430172b';
-                const bdApiSecret = process.env.DIVINEPAY_API_SECRET || 'f45349c5d0003822dbe9cedf833a3a771585dc932f5978076f0b33db69f59ca1';
-                const formattedAmount = Number(amount || 0).toFixed(2);
-                const orderId = `FFBD_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+                const bdApiKey = process.env.BDPAY_API_KEY || process.env.SUNPAY_API_KEY || 'eb0659540352f2e722ee47f04a578eabd092f8918db57e59b7f9037e0d0972db';
+                const bdApiSecret = process.env.BDPAY_API_SECRET || process.env.SUNPAY_API_SECRET || '88cd4af04ebdc69d92467c81090fa2f8ee3a6f3c4bd97327b7c01706dec586a2';
+                const bdMerchantId = process.env.BDPAY_MERCHANT_ID || process.env.SUNPAY_MERCHANT_ID || '96094632';
+                const bdBaseUrl = process.env.BDPAY_BASE_URL || 'https://bd.ttpay.buzz/api/public/v1';
+
+                const orderId = `ORDER_BDT_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
                 const returnUrl = `${appBaseUrl}/?status=success&orderId=${orderId}`;
 
-                const divinePayBody: Record<string, string> = {
-                  merchantId: bdMerchantId,
-                  orderId: orderId,
-                  amount: formattedAmount,
-                  method: paymentMethod === 'nagad' ? 'nagad' : paymentMethod === 'bank' ? 'bank' : 'bkash',
-                  timestamp: String(Date.now()),
-                  notifyUrl: callbackUrl,
-                  returnUrl: returnUrl,
-                };
-
-                if (playerUid) {
-                  divinePayBody.customerName = `FF_${playerUid}`;
+                let cleanMobile = (data.mobile || data.customer_phone || '').replace(/[^\d]/g, '');
+                if (cleanMobile.length === 10 && cleanMobile.startsWith('1')) {
+                  cleanMobile = '0' + cleanMobile;
+                }
+                if (!cleanMobile || cleanMobile.length !== 11 || !cleanMobile.startsWith('01')) {
+                  cleanMobile = '01711223344';
                 }
 
-                // Compute HMAC-SHA256 signature
-                const signStr = Object.keys(divinePayBody)
-                  .filter((k) => k !== 'sign' && divinePayBody[k] !== '' && divinePayBody[k] !== null && divinePayBody[k] !== undefined)
-                  .sort()
-                  .map((k) => `${k}=${divinePayBody[k]}`)
-                  .join('&');
-                divinePayBody.sign = crypto.createHmac('sha256', bdApiSecret).update(signStr, 'utf8').digest('hex');
+                const bdPayBody = {
+                  order_id: orderId,
+                  amount: Math.round(Number(amount || 0)),
+                  currency: 'BDT',
+                  method: paymentMethod === 'nagad' ? 'nagad' : 'bkash',
+                  customer_name: playerUid ? `FF_${playerUid}` : (data.customer_name || 'FreeFire Player'),
+                  customer_phone: cleanMobile,
+                  customer_email: data.customer_email || (playerUid ? `player_${playerUid}@topup.com` : 'customer@topup.com'),
+                  notify_url: callbackUrl,
+                  return_url: returnUrl,
+                };
 
-                console.log('Sending DivinePay BD API request:', JSON.stringify(divinePayBody, null, 2));
+                const rawJsonBody = JSON.stringify(bdPayBody);
+                const signature = crypto.createHmac('sha256', bdApiSecret).update(rawJsonBody, 'utf8').digest('hex');
+
+                console.log('Sending BD Pay (Sunpay) Pay-in request:', rawJsonBody);
 
                 let resData: any = null;
                 let paymentUrl: string | null = null;
 
                 try {
-                  const resp = await fetch('https://bd.divinepay.top/api/v1/payin/create', {
+                  const resp = await fetch(`${bdBaseUrl}/payins`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(divinePayBody),
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'X-Api-Key': bdApiKey,
+                      'X-Signature': signature,
+                    },
+                    body: rawJsonBody,
                   });
 
                   const resText = await resp.text();
-                  console.log('DivinePay BD raw response:', resText);
+                  console.log('BD Pay raw response:', resp.status, resText);
                   try { resData = JSON.parse(resText); } catch(e) {}
 
-                  if (resData && (resData.code === 200 || resData.status === 'success') && resData.data?.payUrl) {
-                    paymentUrl = resData.data.payUrl;
+                  if (resData && (resData.status === 'success' || resData.code === 200)) {
+                    paymentUrl = resData.data?.payment_url || resData.data?.checkout_url || resData.payment_url;
                   }
                 } catch (e: any) {
-                  console.error('DivinePay API fetch exception:', e?.message || e);
+                  console.error('BD Pay API fetch exception:', e?.message || e);
                 }
 
                 res.setHeader('Content-Type', 'application/json');
@@ -221,15 +228,20 @@ function freeFireApiPlugin(): Plugin {
                     success: true,
                     paymentUrl: paymentUrl,
                     checkoutUrl: paymentUrl,
-                    orderId: resData?.data?.orderId || orderId,
-                    orderNo: resData?.data?.orderNo,
-                    amount: resData?.data?.amount || formattedAmount,
+                    orderId: resData?.data?.order_id || orderId,
+                    orderNo: resData?.data?.transaction_id,
+                    amount: resData?.data?.amount || String(bdPayBody.amount),
                   }));
                 } else {
+                  const errorMsg =
+                    resData?.errors?.currency?.[0] ||
+                    resData?.message ||
+                    resData?.msg ||
+                    'BD Pay (Sunpay) payment gateway error. Please try again.';
                   res.statusCode = 200;
                   res.end(JSON.stringify({
                     success: false,
-                    error: resData?.msg || resData?.message || 'DivinePay payment gateway error. Please try again.',
+                    error: errorMsg,
                   }));
                 }
                 return;

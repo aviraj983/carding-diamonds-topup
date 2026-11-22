@@ -18,13 +18,8 @@ function generateWatchPaysSignature(params, apiKey) {
   return crypto.createHash("md5").update(signStr).digest("hex");
 }
 
-function generateDivinePaySignature(params, secret) {
-  const str = Object.keys(params)
-    .filter((k) => k !== "sign" && params[k] !== "" && params[k] !== null && params[k] !== undefined)
-    .sort()
-    .map((k) => `${k}=${params[k]}`)
-    .join("&");
-  return crypto.createHmac("sha256", secret).update(str, "utf8").digest("hex");
+function generateBDPaySignature(rawJsonBody, secret) {
+  return crypto.createHmac("sha256", secret).update(rawJsonBody, "utf8").digest("hex");
 }
 
 export default async function handler(req, res) {
@@ -175,54 +170,68 @@ export default async function handler(req, res) {
     }
 
     // ============================================
-    // Bangladesh Gateway: DivinePay (bKash / Nagad / Bank)
+    // Bangladesh Gateway: BD Pay / Sunpay (bKash / Nagad)
     // ============================================
     if (isBangladesh) {
-      const bdMerchantId = process.env.DIVINEPAY_MERCHANT_ID || "bd_e51bd686f430172b";
-      const bdApiSecret = process.env.DIVINEPAY_API_SECRET || "f45349c5d0003822dbe9cedf833a3a771585dc932f5978076f0b33db69f59ca1";
-      const formattedAmount = Number(amount).toFixed(2);
-      const orderId = `FFBD_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
+      const bdApiKey = process.env.BDPAY_API_KEY || process.env.SUNPAY_API_KEY || "eb0659540352f2e722ee47f04a578eabd092f8918db57e59b7f9037e0d0972db";
+      const bdApiSecret = process.env.BDPAY_API_SECRET || process.env.SUNPAY_API_SECRET || "88cd4af04ebdc69d92467c81090fa2f8ee3a6f3c4bd97327b7c01706dec586a2";
+      const bdMerchantId = process.env.BDPAY_MERCHANT_ID || process.env.SUNPAY_MERCHANT_ID || "96094632";
+      const bdBaseUrl = process.env.BDPAY_BASE_URL || "https://bd.ttpay.buzz/api/public/v1";
+
+      const orderId = `ORDER_BDT_${Date.now()}_${Math.floor(100 + Math.random() * 900)}`;
       const returnUrl = `${appBaseUrl}/?status=success&orderId=${orderId}`;
 
-      const divinePayBody = {
-        merchantId: bdMerchantId,
-        orderId: orderId,
-        amount: formattedAmount,
-        method: paymentMethod === "nagad" ? "nagad" : paymentMethod === "bank" ? "bank" : "bkash",
-        timestamp: String(Date.now()),
-        notifyUrl: callbackUrl,
-        returnUrl: returnUrl,
-      };
-
-      if (playerUid) {
-        divinePayBody.customerName = `FF_${playerUid}`;
+      // Clean mobile format (e.g. 017XXXXXXXX or default 01711223344)
+      let cleanMobile = (body.mobile || body.customer_phone || "").replace(/[^\d]/g, "");
+      if (cleanMobile.length === 10 && cleanMobile.startsWith("1")) {
+        cleanMobile = "0" + cleanMobile;
+      }
+      if (!cleanMobile || cleanMobile.length !== 11 || !cleanMobile.startsWith("01")) {
+        cleanMobile = "01711223344";
       }
 
-      divinePayBody.sign = generateDivinePaySignature(divinePayBody, bdApiSecret);
+      const bdPayBody = {
+        order_id: orderId,
+        amount: Math.round(Number(amount)),
+        currency: "BDT",
+        method: paymentMethod === "nagad" ? "nagad" : "bkash",
+        customer_name: playerUid ? `FF_${playerUid}` : (body.customer_name || "FreeFire Player"),
+        customer_phone: cleanMobile,
+        customer_email: body.customer_email || (playerUid ? `player_${playerUid}@topup.com` : "customer@topup.com"),
+        notify_url: callbackUrl,
+        return_url: returnUrl,
+      };
 
-      console.log("Sending DivinePay BD Pay-in request:", JSON.stringify(divinePayBody, null, 2));
+      const rawJsonBody = JSON.stringify(bdPayBody);
+      const signature = generateBDPaySignature(rawJsonBody, bdApiSecret);
+
+      console.log("Sending BD Pay (Sunpay) Pay-in request:", rawJsonBody);
 
       let responseData = null;
       let paymentUrl = null;
 
       try {
-        const response = await fetch("https://bd.divinepay.top/api/v1/payin/create", {
+        const response = await fetch(`${bdBaseUrl}/payins`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(divinePayBody),
+          headers: {
+            "Content-Type": "application/json",
+            "X-Api-Key": bdApiKey,
+            "X-Signature": signature,
+          },
+          body: rawJsonBody,
         });
 
         const rawText = await response.text();
-        console.log("DivinePay raw response:", rawText);
+        console.log("BD Pay raw response:", response.status, rawText);
         try {
           responseData = JSON.parse(rawText);
         } catch (e) {}
 
-        if (responseData && (responseData.code === 200 || responseData.status === "success") && responseData.data?.payUrl) {
-          paymentUrl = responseData.data.payUrl;
+        if (responseData && (responseData.status === "success" || responseData.code === 200)) {
+          paymentUrl = responseData.data?.payment_url || responseData.data?.checkout_url || responseData.payment_url;
         }
       } catch (e) {
-        console.error("DivinePay API exception:", e);
+        console.error("BD Pay API exception:", e);
       }
 
       if (paymentUrl) {
@@ -230,14 +239,19 @@ export default async function handler(req, res) {
           success: true,
           paymentUrl: paymentUrl,
           checkoutUrl: paymentUrl,
-          orderId: responseData?.data?.orderId || orderId,
-          orderNo: responseData?.data?.orderNo,
-          amount: responseData?.data?.amount || formattedAmount,
+          orderId: responseData?.data?.order_id || orderId,
+          orderNo: responseData?.data?.transaction_id,
+          amount: responseData?.data?.amount || String(bdPayBody.amount),
         });
       } else {
+        const errorMsg =
+          responseData?.errors?.currency?.[0] ||
+          responseData?.message ||
+          responseData?.msg ||
+          "BD Pay (Sunpay) payment gateway error. Please try again.";
         return res.status(200).json({
           success: false,
-          error: responseData?.msg || responseData?.message || "DivinePay payment gateway error. Please try again.",
+          error: errorMsg,
         });
       }
     }
