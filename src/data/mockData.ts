@@ -34,7 +34,7 @@ export const TOPUP_PRODUCTS: TopupProduct[] = [
     bonusDiamonds: 310,
     basePriceUSD: 349 / 86.5,
     inrPrice: 349,
-    bdtPrice: 490,
+    bdtPrice: 509,
     pkrPrice: 1130,
     tag: 'STARTER PACK',
     tagColor: 'cyan',
