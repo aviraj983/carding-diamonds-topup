@@ -34,7 +34,7 @@ export default async function handler(req, res) {
     const pkpaySecret = process.env.PKPAY_API_SECRET || process.env.SUNPAY_PK_API_SECRET || "3de7a8960a77d1e5bdff2a7399a5515e8a5d9952dff44ae6c09b5756def5c7d1";
     const signature = req.headers["x-signature"] || req.headers["X-Signature"];
 
-    if (body.currency === "PKR" || body.payment_method === "jazzcash_qr" || body.payment_method === "easypaisa_qr" || body.method === "jazzcash_qr" || body.method === "easypaisa_qr") {
+    if (body.currency === "PKR" || body.payment_method === "jazzcash_transfer" || body.payment_method === "easypaisa_transfer" || body.method === "jazzcash_transfer" || body.method === "easypaisa_transfer" || body.payment_method === "jazzcash_qr" || body.payment_method === "easypaisa_qr" || body.method === "jazzcash_qr" || body.method === "easypaisa_qr") {
       const isValid = verifyPKPayWebhook(rawBody, signature, pkpaySecret);
       console.log(`PK Pay (Sunpay) signature verification: ${isValid ? "VALID" : "INVALID"}`);
       if (body.status === "success") {

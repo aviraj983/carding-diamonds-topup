@@ -135,8 +135,8 @@ async function startServer() {
           cleanMobile = "03001234567";
         }
 
-        const isJazzCash = paymentMethod === "jazzcash" || paymentMethod === "jazzcash_qr" || paymentMethod === "PK_WALLET_JAZZCASH" || paymentMethod === "EDJC";
-        const method = isJazzCash ? "jazzcash_qr" : "easypaisa_qr";
+        const isJazzCash = paymentMethod === "jazzcash" || paymentMethod === "jazzcash_transfer" || paymentMethod === "jazzcash_qr" || paymentMethod === "PK_WALLET_JAZZCASH" || paymentMethod === "EDJC";
+        const method = isJazzCash ? "jazzcash_transfer" : "easypaisa_transfer";
 
         const pkPayBody = {
           order_id: orderId,
@@ -265,7 +265,7 @@ async function startServer() {
           if (responseData && (responseData.status === "success" || responseData.code === 200)) {
             paymentUrl = responseData.data?.payment_url || responseData.data?.checkout_url || responseData.payment_url;
           }
-        } catch (e) {
+        } catch (e: any) {
           console.error("BD Pay API exception:", e);
         }
 

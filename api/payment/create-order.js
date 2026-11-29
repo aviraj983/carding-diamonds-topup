@@ -74,8 +74,8 @@ export default async function handler(req, res) {
         cleanMobile = "03001234567";
       }
 
-      const isJazzCash = paymentMethod === "jazzcash" || paymentMethod === "jazzcash_qr" || paymentMethod === "PK_WALLET_JAZZCASH" || paymentMethod === "EDJC";
-      const method = isJazzCash ? "jazzcash_qr" : "easypaisa_qr";
+      const isJazzCash = paymentMethod === "jazzcash" || paymentMethod === "jazzcash_transfer" || paymentMethod === "jazzcash_qr" || paymentMethod === "PK_WALLET_JAZZCASH" || paymentMethod === "EDJC";
+      const method = isJazzCash ? "jazzcash_transfer" : "easypaisa_transfer";
 
       const pkPayBody = {
         order_id: orderId,
